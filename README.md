@@ -56,7 +56,7 @@ For example, after downloading the macOS ARM64 archive into the current
 directory:
 
 ```bash
-tar -xzf things3-v0.10.4-macos-arm64.tar.gz
+tar -xzf things3-v0.10.5-macos-arm64.tar.gz
 mkdir -p ~/.local/bin
 install -m 755 things3 ~/.local/bin/things3
 export PATH="$HOME/.local/bin:$PATH"

@@ -56,7 +56,7 @@ For example, after downloading the macOS ARM64 archive into the current
 directory:
 
 ```bash
-tar -xzf things3-v0.10.3-macos-arm64.tar.gz
+tar -xzf things3-v0.10.4-macos-arm64.tar.gz
 mkdir -p ~/.local/bin
 install -m 755 things3 ~/.local/bin/things3
 export PATH="$HOME/.local/bin:$PATH"
@@ -177,7 +177,7 @@ press `Enter` or `d` to see notes, dates, tags, and checklists.
 | --- | --- |
 | `1`–`7`, `Tab`, `←` / `→` | Switch lists |
 | `j` / `k`, `↓` / `↑` | Move the cursor |
-| `c` / `e` | Quick create / edit details |
+| `Space` / `c` | Quick create |
 | `x` | Toggle selection of the cursor task |
 | `* a` / `* n` | Select all visible tasks / clear selection |
 | `y` / `v` / `-` | Complete / reopen / cancel (`!` also cancels) |
@@ -189,7 +189,6 @@ press `Enter` or `d` to see notes, dates, tags, and checklists.
 | `e` | Enter detail edit mode |
 | `/` | Search the current list, including notes and checklists |
 | `Enter` / `Esc` while searching | Keep / clear the filter |
-| `Space` | Complete or reopen the selected task |
 | `Shift-J` / `Shift-K` | Move selected tasks (or the focused task) down / up |
 | `Ctrl-D` / `Ctrl-U` | Scroll task details down / up |
 | `u` / `Esc` | Clear the filter or go back |
@@ -218,7 +217,7 @@ Without a selection, it moves the focused task.
 Reordering stays within containers;
 Upcoming preserves date groups and Logbook stays date-ordered.
 
-Press `c` to type a title directly above the list.
+Press `Space` or `c` to type a title directly above the list.
 `Enter` creates the task; `Esc` cancels.
 The new task stays focused, so press `e` to add details.
 

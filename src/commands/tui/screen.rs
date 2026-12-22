@@ -163,7 +163,7 @@ pub(super) fn wrap_lines(value: &str, width: usize) -> Vec<String> {
 
 const HELP: &str = "Keyboard shortcuts
 
-c                 Quick create (Enter confirms)
+Space / c         Quick create (Enter confirms)
 o / Enter         View details / open project
 e                 Edit details
 j k / ↑ ↓         Move cursor
@@ -174,7 +174,6 @@ x                 Toggle selection
 y / v / -         Complete / reopen / cancel (! also cancels)
 t / s / #         Today / someday / trash
 w                 Calendar
-Space             Toggle completion
 Actions apply to selection, or cursor if none selected.
 g i/t/a/s/l/p     Inbox/Today/Anytime/Someday/Logbook/Projects
 1–7 / Tab         Switch lists
@@ -498,7 +497,7 @@ pub fn App(mut hooks: Hooks, props: &AppProps) -> impl Into<AnyElement<'static>>
                     state.checked.insert(id);
                 }
             }
-            KeyCode::Char('c') if !state.busy => {
+            KeyCode::Char(' ' | 'c') if !state.busy => {
                 state.editor = Some(Editor::create(&state));
                 state.quick_create = true;
                 state.message.clear();
@@ -536,7 +535,7 @@ pub fn App(mut hooks: Hooks, props: &AppProps) -> impl Into<AnyElement<'static>>
             KeyCode::Char('/') => state.searching = true,
             KeyCode::Esc | KeyCode::Char('u') => state.escape(),
             KeyCode::Char('r') => send(&mut state, &requests, Request::Refresh, "Refreshing…"),
-            KeyCode::Char(c @ (' ' | 'y' | 'v' | '!' | '-' | 't' | 's' | '#')) => {
+            KeyCode::Char(c @ ('y' | 'v' | '!' | '-' | 't' | 's' | '#')) => {
                 let ids = if state.checked.is_empty() {
                     state
                         .selected_task()
@@ -558,7 +557,7 @@ pub fn App(mut hooks: Hooks, props: &AppProps) -> impl Into<AnyElement<'static>>
                         't' => Action::Today,
                         's' => Action::Someday,
                         '#' => Action::Trash,
-                        _ => Action::Toggle,
+                        _ => unreachable!(),
                     };
                     send(
                         &mut state,
@@ -709,7 +708,7 @@ pub fn App(mut hooks: Hooks, props: &AppProps) -> impl Into<AnyElement<'static>>
                 }) } else { None })
             }
             View(height: 1, flex_shrink: 0.0, padding_left: 1) { Text(content: text(&state.message).replace('\n', " "), color: if state.message.starts_with("Error:") { palette.red } else if state.busy { palette.accent } else { palette.green }, wrap: TextWrap::NoWrap) }
-            View(height: 1, flex_shrink: 0.0, background_color: palette.focus, padding_left: 1) { Text(content: if state.quick_create { "Enter  create     Esc  cancel     Then e for details" } else if let Some(editor) = editing { editor.footer() } else { "c create · e edit · x select · o details · u back · t today · w date · ? help · q quit" }, color: palette.muted, wrap: TextWrap::NoWrap) }
+            View(height: 1, flex_shrink: 0.0, background_color: palette.focus, padding_left: 1) { Text(content: if state.quick_create { "Enter  create     Esc  cancel     Then e for details" } else if let Some(editor) = editing { editor.footer() } else { "Space create · e edit · x select · o details · u back · t today · w date · ? help · q quit" }, color: palette.muted, wrap: TextWrap::NoWrap) }
         }
     }
 }

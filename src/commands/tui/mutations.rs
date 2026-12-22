@@ -24,7 +24,6 @@ use crate::{
 #[derive(Clone, Copy)]
 pub enum Action {
     Date(chrono::NaiveDate),
-    Toggle,
     Complete,
     Reopen,
     Cancel,
@@ -439,13 +438,12 @@ pub fn batch_plan(
                     ),
                 );
             }
-            _ => {
+            Action::Complete | Action::Reopen | Action::Cancel => {
                 let status = match action {
                     Action::Complete => TaskStatus::Completed,
                     Action::Reopen => TaskStatus::Incomplete,
                     Action::Cancel => TaskStatus::Canceled,
-                    _ if task.status == TaskStatus::Incomplete => TaskStatus::Completed,
-                    _ => TaskStatus::Incomplete,
+                    _ => unreachable!(),
                 };
                 if status != task.status {
                     changes.extend(status_change(&store, &id, status, now)?);

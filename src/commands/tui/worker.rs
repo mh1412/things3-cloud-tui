@@ -26,6 +26,15 @@ pub enum Request {
         ids: Vec<ThingsId>,
         action: super::mutations::Action,
     },
+    SetTag {
+        ids: Vec<ThingsId>,
+        tag: ThingsId,
+        add: bool,
+    },
+    CreateAndApplyTag {
+        ids: Vec<ThingsId>,
+        name: String,
+    },
 }
 
 pub enum Update {
@@ -132,7 +141,12 @@ pub fn start(cli: &Cli) -> Result<(mpsc::Sender<Request>, smol::channel::Receive
                     }
                 }
                 let editing = matches!(request, Request::Edit { .. });
-                let keep_selection = matches!(request, Request::Reorder(_));
+                let keep_selection = matches!(
+                    request,
+                    Request::Reorder(_)
+                        | Request::SetTag { .. }
+                        | Request::CreateAndApplyTag { .. }
+                );
                 let keep_editor = matches!(request, Request::Edit { close: false, .. });
                 let result: Result<String> = match request {
                     Request::Refresh => (|| {
@@ -176,6 +190,21 @@ pub fn start(cli: &Cli) -> Result<(mpsc::Sender<Request>, smol::channel::Receive
                                 ctx.now_timestamp(),
                                 ctx.today_timestamp(),
                             )?,
+                            Request::SetTag { ids, tag, add } => super::mutations::set_tag(
+                                &state,
+                                &ids,
+                                &tag,
+                                add,
+                                ctx.now_timestamp(),
+                            )?,
+                            Request::CreateAndApplyTag { ids, name } => {
+                                super::mutations::create_and_apply_tag(
+                                    &state,
+                                    &ids,
+                                    &name,
+                                    ctx.now_timestamp(),
+                                )?
+                            }
                             Request::Refresh | Request::Activity | Request::Quit => unreachable!(),
                         };
                         if !changes.is_empty() {

@@ -84,4 +84,32 @@ impl Palette {
             border: color(69, 71, 90),
         }
     }
+
+    pub fn tag_background(&self, title: &str) -> Option<Color> {
+        const COLORS: [(u8, u8, u8); 11] = [
+            (137, 180, 250), // blue
+            (166, 227, 161), // green
+            (249, 226, 175), // yellow
+            (203, 166, 247), // lavender
+            (250, 179, 135), // orange
+            (148, 226, 213), // teal
+            (245, 194, 231), // pink
+            (243, 139, 168), // red
+            (180, 208, 135), // lime
+            (137, 220, 235), // cyan
+            (242, 205, 205), // rose
+        ];
+
+        self.background?;
+        // Use the full name so matching abbreviations needn't share a color.
+        let hash = title
+            .trim()
+            .to_lowercase()
+            .bytes()
+            .fold(0_u32, |hash, byte| {
+                hash.wrapping_mul(31).wrapping_add(u32::from(byte))
+            });
+        let (r, g, b) = COLORS[hash as usize % COLORS.len()];
+        Some(Color::Rgb { r, g, b })
+    }
 }

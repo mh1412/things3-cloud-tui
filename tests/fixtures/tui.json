@@ -5,11 +5,12 @@
       "e": "Task7",
       "p": {
         "tt": "Explore the terminal interface",
-        "nt": "Press / to search. Use Tab to switch lists.\nSpace completes a task; reopen it from Logbook.\n\nUnicode notes: café, 你好, 日本語.\nThis deliberately long line demonstrates that notes wrap to the available width and remain accessible with the detail-scrolling shortcuts J and K, even when the terminal is narrow.",
+        "nt": "Press / to search. Use Tab to switch lists.\nSpace starts a new task. Press a to change tags or f to filter by tag.\n\nUnicode notes: café, 你好, 日本語.\nThis deliberately long line demonstrates that notes wrap to the available width and remain accessible with the detail-scrolling shortcuts J and K, even when the terminal is narrow.",
         "tp": 0,
         "ss": 0,
         "st": 0,
         "cd": 1794960000,
+        "tg": ["WsPX7vHBXTnspSVcdoRPSD"],
         "ix": 0
       }
     },
@@ -32,6 +33,16 @@
       "t": 0,
       "e": "ChecklistItem3",
       "p": {"tt": "Try searching for checklist text", "ss": 0, "ts": ["A7h5eCi24RvAWKC3Hv3muf"], "ix": 0}
+    },
+    "WsPX7vHBXTnspSVcdoRPSD": {
+      "t": 0,
+      "e": "Tag4",
+      "p": {"tt": "Work", "ix": 0}
+    },
+    "AvQdpoYrc2gh7XD3RVBihU": {
+      "t": 0,
+      "e": "Tag4",
+      "p": {"tt": "Planning", "ix": 1}
     }
   }
 ]

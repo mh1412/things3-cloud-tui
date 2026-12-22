@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use anyhow::{Result, anyhow, ensure};
 
-use super::editor::Draft;
+use super::{editor::Draft, tags::tag_name_key};
 use crate::{
     commands::{
         TagDeltaArgs,
@@ -10,6 +10,7 @@ use crate::{
         mark::status_change,
         new::{NewArgs, build_new_plan},
         schedule::{ScheduleArgs, build_schedule_plan},
+        tags::new_tag_props,
     },
     common::{resolve_tag_ids, task6_note},
     ids::ThingsId,
@@ -392,6 +393,95 @@ pub fn autosave_plan(state: &RawState, draft: &Draft, now: f64, today: i64) -> R
     save_plan(state, &current, now, today)
 }
 
+pub fn set_tag(
+    state: &RawState,
+    ids: &[ThingsId],
+    tag: &ThingsId,
+    add: bool,
+    now: f64,
+) -> Result<WireItem> {
+    let store = ThingsStore::from_raw_state(state);
+    ensure!(
+        store
+            .tags_by_uuid
+            .get(tag)
+            .is_some_and(|tag| !tag.title.trim().is_empty()),
+        "Tag no longer exists"
+    );
+    tag_assignment_changes(&store, ids, tag, add, now)
+}
+
+pub fn create_and_apply_tag(
+    state: &RawState,
+    ids: &[ThingsId],
+    name: &str,
+    now: f64,
+) -> Result<WireItem> {
+    let name = name.trim();
+    ensure!(!name.is_empty(), "Tag name cannot be empty");
+    ensure!(!ids.is_empty(), "Select an item to tag");
+
+    let store = ThingsStore::from_raw_state(state);
+    let key = tag_name_key(name);
+    let mut matches = store
+        .tags_by_uuid
+        .values()
+        .filter(|tag| tag_name_key(&tag.title) == key);
+    if let Some(tag) = matches.next() {
+        ensure!(
+            matches.next().is_none(),
+            "Select an existing tag named {name}"
+        );
+        return tag_assignment_changes(&store, ids, &tag.uuid, true, now);
+    }
+
+    let tag = ThingsId::random();
+    let mut changes = tag_assignment_changes(&store, ids, &tag, true, now)?;
+    changes.insert(
+        tag.to_string(),
+        WireObject::create(EntityType::Tag4, new_tag_props(name)),
+    );
+    Ok(changes)
+}
+
+fn tag_assignment_changes(
+    store: &ThingsStore,
+    ids: &[ThingsId],
+    tag: &ThingsId,
+    add: bool,
+    now: f64,
+) -> Result<WireItem> {
+    let mut changes = WireItem::new();
+    for id in ids {
+        let task = store
+            .tasks_by_uuid
+            .get(id)
+            .filter(|_| store.markable_ids.contains(id))
+            .ok_or_else(|| anyhow!("Item {id} can no longer be edited"))?;
+        if task.tags.contains(tag) == add {
+            continue;
+        }
+        let mut tags = task.tags.clone();
+        if add {
+            tags.push(tag.clone());
+        } else {
+            tags.retain(|existing| existing != tag);
+        }
+        changes.insert(
+            id.to_string(),
+            WireObject::update(
+                EntityType::Task7,
+                TaskPatch {
+                    tag_ids: Some(tags),
+                    modification_date: Some(Some(now)),
+                    ..Default::default()
+                },
+            ),
+        );
+    }
+    Ok(changes)
+}
+
 pub fn batch_plan(
     state: &RawState,
     ids: &[ThingsId],
@@ -532,6 +622,76 @@ mod tests {
         assert!(
             ids.iter()
                 .all(|id| store.tasks_by_uuid[id].status == TaskStatus::Completed)
+        );
+    }
+
+    #[test]
+    fn quick_tags_update_mixed_selections_without_losing_other_tags() {
+        let (mut state, mut model) = fixture();
+        let ids: Vec<_> = model.tasks.iter().map(|task| task.uuid.clone()).collect();
+        let tags = model.store.tags();
+        let work = &tags[0].uuid;
+        let planning = &tags[1].uuid;
+
+        let mut invalid = ids.clone();
+        invalid.push(ThingsId::random());
+        assert!(set_tag(&state, &invalid, work, true, 100.0).is_err());
+        let changes = set_tag(&state, &ids, work, true, 100.0).unwrap();
+        assert_eq!(changes.len(), 1);
+        fold_item(changes, &mut state);
+        fold_item(
+            set_tag(&state, &ids, planning, true, 200.0).unwrap(),
+            &mut state,
+        );
+        fold_item(
+            set_tag(&state, &ids, work, false, 300.0).unwrap(),
+            &mut state,
+        );
+        model.store = ThingsStore::from_raw_state(&state);
+        assert!(
+            ids.iter()
+                .all(|id| model.store.tasks_by_uuid[id].tags == [planning.clone()])
+        );
+
+        model.filter_tag(Some(planning.clone()));
+        assert_eq!(model.tasks.len(), 2);
+        model.query = "Plan the week".into();
+        model.rebuild(None);
+        assert_eq!(model.tasks.len(), 1);
+        model.escape();
+        assert_eq!(model.tasks.len(), 2);
+        model.filter_tag(Some(work.clone()));
+        assert!(model.tasks.is_empty());
+        model.escape();
+        assert_eq!(model.tasks.len(), 2);
+    }
+
+    #[test]
+    fn creating_and_applying_a_tag_is_one_batch_and_reuses_existing_names() {
+        let (mut state, model) = fixture();
+        let ids: Vec<_> = model.tasks.iter().map(|task| task.uuid.clone()).collect();
+        let mut invalid = ids.clone();
+        invalid.push(ThingsId::random());
+        assert!(create_and_apply_tag(&state, &invalid, "Café", 100.0).is_err());
+
+        let changes = create_and_apply_tag(&state, &ids, "  Café  ", 100.0).unwrap();
+        assert_eq!(changes.len(), ids.len() + 1);
+        fold_item(changes, &mut state);
+
+        let store = ThingsStore::from_raw_state(&state);
+        let tag = store
+            .tags()
+            .into_iter()
+            .find(|tag| tag.title == "Café")
+            .unwrap();
+        assert!(
+            ids.iter()
+                .all(|id| store.tasks_by_uuid[id].tags.contains(&tag.uuid))
+        );
+        assert!(
+            create_and_apply_tag(&state, &ids, "CAFÉ", 200.0)
+                .unwrap()
+                .is_empty()
         );
     }
 

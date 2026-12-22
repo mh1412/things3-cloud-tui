@@ -75,6 +75,8 @@ pub struct Model {
     pub selected: usize,
     pub query: String,
     pub searching: bool,
+    pub tag_filter: Option<ThingsId>,
+    pub tag_picker: Option<super::tags::TagPicker>,
     pub details: bool,
     pub detail_scroll: usize,
     pub help: bool,
@@ -99,6 +101,8 @@ impl Model {
             selected: 0,
             query: String::new(),
             searching: false,
+            tag_filter: None,
+            tag_picker: None,
             details: false,
             detail_scroll: 0,
             help: false,
@@ -129,6 +133,9 @@ impl Model {
         } else {
             self.list.tasks(&self.store, &self.today)
         };
+        if let Some(tag) = &self.tag_filter {
+            tasks.retain(|task| task.tags.contains(tag));
+        }
         tasks.retain(|t| {
             t.title.to_lowercase().contains(&query)
                 || t.notes
@@ -156,6 +163,7 @@ impl Model {
         self.project = None;
         self.selected = 0;
         self.query.clear();
+        self.tag_filter = None;
         self.details = false;
         self.rebuild(None);
     }
@@ -181,6 +189,7 @@ impl Model {
                 self.project = Some(task.uuid.clone());
                 self.selected = 0;
                 self.query.clear();
+                self.tag_filter = None;
                 self.rebuild(None);
             } else {
                 self.details = !self.details;
@@ -195,11 +204,19 @@ impl Model {
             self.searching = false;
             self.query.clear();
             self.rebuild(None);
+        } else if self.tag_filter.is_some() {
+            self.filter_tag(None);
         } else if self.details {
             self.details = false;
         } else if self.project.take().is_some() {
             self.rebuild(None);
         }
+    }
+
+    pub fn filter_tag(&mut self, tag: Option<ThingsId>) {
+        let selected = self.selected_task().map(|task| task.uuid.clone());
+        self.tag_filter = tag;
+        self.rebuild(selected);
     }
 }
 

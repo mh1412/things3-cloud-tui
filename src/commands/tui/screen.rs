@@ -7,10 +7,11 @@ use super::{
     editor::Editor,
     model::{List, Model, text},
     mutations::Action,
+    tags::{TagChoice, TagMode, TagPicker, abbreviation},
     theme::{Icons, Palette},
     worker::{Request, Update},
 };
-use crate::wire::task::TaskStatus;
+use crate::{ids::ThingsId, wire::task::TaskStatus};
 
 #[derive(Default, Props)]
 pub struct AppProps {
@@ -36,7 +37,7 @@ fn send(model: &mut Model, requests: &mpsc::Sender<Request>, request: Request, m
     }
 }
 
-fn action_ids(model: &Model) -> Vec<crate::ids::ThingsId> {
+fn action_ids(model: &Model) -> Vec<ThingsId> {
     if model.checked.is_empty() {
         model
             .selected_task()
@@ -50,6 +51,28 @@ fn action_ids(model: &Model) -> Vec<crate::ids::ThingsId> {
             .map(|task| task.uuid.clone())
             .collect()
     }
+}
+
+fn tagged_count(model: &Model, ids: &[ThingsId], tag: &ThingsId) -> usize {
+    ids.iter()
+        .filter(|id| {
+            model
+                .store
+                .tasks_by_uuid
+                .get(*id)
+                .is_some_and(|task| task.tags.contains(tag))
+        })
+        .count()
+}
+
+fn tag_badge(title: &str, palette: &Palette) -> AnyElement<'static> {
+    element! {
+        View(flex_shrink: 0.0, margin_right: 1, background_color: palette.tag_background(title)) {
+            Text(content: abbreviation(title), color: palette.background.unwrap_or(palette.text),
+                invert: palette.background.is_none(), weight: Weight::Bold, wrap: TextWrap::NoWrap)
+        }
+    }
+    .into()
 }
 
 fn request_quit(model: &mut Model, requests: &mpsc::Sender<Request>) {
@@ -171,6 +194,8 @@ Shift-J / Shift-K Move selection down / up
 u / Esc           Back / clear search
 x                 Toggle selection
 * a / * n         Select all visible / clear
+a                 Add/remove tags on selection or cursor
+f                 Filter current list by tag
 y / v / -         Complete / reopen / cancel (! also cancels)
 t / s / #         Today / someday / trash
 w                 Calendar
@@ -233,6 +258,7 @@ pub fn App(mut hooks: Hooks, props: &AppProps) -> impl Into<AnyElement<'static>>
                     }
                     if created.is_some() {
                         state.query.clear();
+                        state.tag_filter = None;
                         if state.project.is_none()
                             && matches!(state.list, List::Logbook | List::Projects)
                         {
@@ -423,6 +449,53 @@ pub fn App(mut hooks: Hooks, props: &AppProps) -> impl Into<AnyElement<'static>>
             }
             return;
         }
+        if let Some(mut picker) = state.tag_picker.take() {
+            if code == KeyCode::Esc {
+                return;
+            }
+            let remove = matches!(picker.mode, TagMode::Edit(_))
+                && !picker.searching
+                && code == KeyCode::Char('d')
+                && modifiers.is_empty();
+            if code == KeyCode::Enter || remove {
+                if !state.busy
+                    && let Some(choice) = picker
+                        .choices(&state.store)
+                        .into_iter()
+                        .nth(picker.selected)
+                        .filter(|choice| !remove || matches!(choice, TagChoice::Existing(_)))
+                {
+                    match (picker.mode, choice) {
+                        (TagMode::Filter, TagChoice::All) => state.filter_tag(None),
+                        (TagMode::Filter, TagChoice::Existing(tag)) => {
+                            state.filter_tag(Some(tag.uuid));
+                        }
+                        (TagMode::Edit(ids), TagChoice::Existing(tag)) => {
+                            let tag = tag.uuid;
+                            let add = !remove && tagged_count(&state, &ids, &tag) < ids.len();
+                            send(
+                                &mut state,
+                                &requests,
+                                Request::SetTag { ids, tag, add },
+                                "Queuing tag changes…",
+                            );
+                        }
+                        (TagMode::Edit(ids), TagChoice::Create(name)) => send(
+                            &mut state,
+                            &requests,
+                            Request::CreateAndApplyTag { ids, name },
+                            "Queuing new tag…",
+                        ),
+                        _ => unreachable!(),
+                    }
+                    return;
+                }
+            } else {
+                picker.key(code, modifiers, &state.store);
+            }
+            state.tag_picker = Some(picker);
+            return;
+        }
         if state.help {
             match code {
                 KeyCode::Char('q') => request_quit(&mut state, &requests),
@@ -496,6 +569,20 @@ pub fn App(mut hooks: Hooks, props: &AppProps) -> impl Into<AnyElement<'static>>
                 {
                     state.checked.insert(id);
                 }
+            }
+            KeyCode::Char('a') if !state.busy => {
+                let ids = action_ids(&state);
+                if !ids.is_empty() {
+                    if ids.iter().all(|id| state.store.markable_ids.contains(id)) {
+                        state.tag_picker = Some(TagPicker::new(TagMode::Edit(ids)));
+                    } else {
+                        state.message =
+                            "Tags can only be changed on editable tasks and projects".into();
+                    }
+                }
+            }
+            KeyCode::Char('f') if !state.busy => {
+                state.tag_picker = Some(TagPicker::new(TagMode::Filter));
             }
             KeyCode::Char(' ' | 'c') if !state.busy => {
                 state.editor = Some(Editor::create(&state));
@@ -577,6 +664,67 @@ pub fn App(mut hooks: Hooks, props: &AppProps) -> impl Into<AnyElement<'static>>
     }
     let state = model.read();
     let palette = Palette::new(props.no_color);
+    if let Some(picker) = &state.tag_picker {
+        let choices = picker.choices(&state.store);
+        let rows = usize::from(height.saturating_sub(3)).max(1);
+        let start = picker.selected.saturating_sub(rows - 1);
+        let (heading, hint) = match &picker.mode {
+            TagMode::Edit(ids) => (
+                format!("Tags · {} selected", ids.len()),
+                if picker.searching {
+                    "Tab / ↑/↓ choose · Enter apply · Esc back"
+                } else {
+                    "↑/↓ choose · / search · Enter apply · d remove · Esc back"
+                },
+            ),
+            TagMode::Filter => (
+                "Filter list by tag".into(),
+                "↑/↓ choose · Enter apply · Esc back",
+            ),
+        };
+        return element! {
+            View(width: u32::from(width), height: u32::from(height), background_color: palette.background, flex_direction: FlexDirection::Column, overflow: Overflow::Hidden) {
+                Text(content: heading, color: palette.accent, weight: Weight::Bold)
+                Text(content: format!("Find tag: {}", picker.query.display(picker.searching)), color: palette.text, wrap: TextWrap::NoWrap)
+                View(flex_grow: 1.0, min_height: 0, flex_direction: FlexDirection::Column, overflow: Overflow::Hidden) {
+                    #(choices.is_empty().then(|| element! {
+                        Text(content: "No matching tags", color: palette.muted)
+                    }))
+                    #(choices.iter().enumerate().skip(start).take(rows).map(|(index, choice)| {
+                        let mark = match (&picker.mode, choice) {
+                            (_, TagChoice::Create(_)) => "+",
+                            (TagMode::Filter, TagChoice::All) if state.tag_filter.is_none() => "x",
+                            (TagMode::Filter, TagChoice::Existing(tag)) if state.tag_filter.as_ref() == Some(&tag.uuid) => "x",
+                            (TagMode::Edit(ids), TagChoice::Existing(tag)) => {
+                                let count = tagged_count(&state, ids, &tag.uuid);
+                                if count == ids.len() { "x" } else if count == 0 { " " } else { "-" }
+                            }
+                            _ => " ",
+                        };
+                        let (badge, label) = match choice {
+                            TagChoice::Existing(tag) => (
+                                Some(tag_badge(&tag.title, &palette)),
+                                text(&tag.title).replace(['\n', '\t'], " "),
+                            ),
+                            TagChoice::Create(name) => (None, format!("Create “{}” and apply", text(name))),
+                            TagChoice::All => (None, "All tags".into()),
+                        };
+                        let color = if index == picker.selected { palette.accent } else { palette.text };
+                        element! {
+                            View(height: 1, flex_shrink: 0.0, overflow: Overflow::Hidden, background_color: if index == picker.selected { palette.focus } else { palette.panel }) {
+                                View(flex_shrink: 0.0, margin_right: 1) {
+                                    Text(content: format!(" {} [{mark}]", if index == picker.selected { "▎" } else { " " }), color: color, wrap: TextWrap::NoWrap)
+                                }
+                                #(badge)
+                                Text(content: label, color: color, wrap: TextWrap::NoWrap)
+                            }
+                        }
+                    }))
+                }
+                Text(content: hint, color: palette.muted, wrap: TextWrap::NoWrap)
+            }
+        };
+    }
     if let Some(calendar) = &state.calendar {
         return element! {
             View(width: u32::from(width), height: u32::from(height), background_color: palette.background, flex_direction: FlexDirection::Column, overflow: Overflow::Hidden, padding: 1) {
@@ -620,8 +768,14 @@ pub fn App(mut hooks: Hooks, props: &AppProps) -> impl Into<AnyElement<'static>>
     } else {
         "THINGS CLOUD"
     };
+    let tag_filter = state.tag_filter.as_ref().map_or_else(String::new, |id| {
+        format!(
+            "  ·  Tag: {}",
+            text(&state.store.resolve_tag_title(id)).replace(['\n', '\t'], " ")
+        )
+    });
     let heading = format!(
-        "  {}  THINGS  /  {}  ·  {} items  ·  {mode}",
+        "  {}  THINGS  /  {}  ·  {} items{tag_filter}  ·  {mode}",
         icons.list(state.list),
         text(&state.title()),
         state.tasks.len()
@@ -662,7 +816,7 @@ pub fn App(mut hooks: Hooks, props: &AppProps) -> impl Into<AnyElement<'static>>
     } else if state.query.is_empty() {
         "/ search  ·  ? help".into()
     } else {
-        format!("Filter: {}  (Esc to clear)", text(&state.query))
+        format!("Search: {}  (Esc to clear)", text(&state.query))
     };
     element! {
         View(width: u32::from(width), height: u32::from(height), background_color: palette.background, flex_direction: FlexDirection::Column, overflow: Overflow::Hidden) {
@@ -682,14 +836,21 @@ pub fn App(mut hooks: Hooks, props: &AppProps) -> impl Into<AnyElement<'static>>
                     #(if state.help { Some(element! { Text(content: HELP, color: palette.text) }) } else { None })
                     #(if !state.help && (!show_details || wide) { Some(element! {
                         View(flex_direction: FlexDirection::Column, flex_grow: 1.0, overflow: Overflow::Hidden) {
-                            #(if state.tasks.is_empty() { Some(element! { Text(content: if state.busy { "  Loading your tasks…" } else { "  All clear. Press c to create a task." }, color: palette.muted) }) } else { None })
+                            #(if state.tasks.is_empty() { Some(element! { Text(content: if state.busy { "  Loading your tasks…" } else if state.tag_filter.is_some() || !state.query.is_empty() { "  No matching tasks." } else { "  All clear. Press Space to create a task." }, color: palette.muted) }) } else { None })
                             #(state.tasks.iter().enumerate().skip(start).take(rows).map(|(index, task)| {
                                 let selected = index == state.selected;
                                 let checked = state.checked.contains(&task.uuid);
+                                let color = if checked { palette.text } else if selected { accent } else if task.status == TaskStatus::Completed { palette.green } else if task.status == TaskStatus::Canceled { palette.muted } else { palette.text };
+                                let weight = if selected || checked { Weight::Bold } else { Weight::Normal };
                                 element! {
-                                    View(height: 1, flex_shrink: 0.0, background_color: if checked { palette.selection } else if selected { palette.focus } else { palette.panel }) {
-                                        Text(content: format!("{} {} {}", if selected { "▎" } else { " " }, icons.task(task), text(&task.title).replace('\n', " ")),
-                                            color: if checked { palette.text } else if selected { accent } else if task.status == TaskStatus::Completed { palette.green } else if task.status == TaskStatus::Canceled { palette.muted } else { palette.text }, weight: if selected || checked { Weight::Bold } else { Weight::Normal }, wrap: TextWrap::NoWrap)
+                                    View(height: 1, flex_shrink: 0.0, overflow: Overflow::Hidden, background_color: if checked { palette.selection } else if selected { palette.focus } else { palette.panel }) {
+                                        View(flex_shrink: 0.0, margin_right: 2) {
+                                            Text(content: format!("{} {}", if selected { "▎" } else { " " }, icons.task(task)), color: color, weight: weight, wrap: TextWrap::NoWrap)
+                                        }
+                                        #(task.tags.iter().filter_map(|id| state.store.tags_by_uuid.get(id))
+                                            .filter(|tag| !tag.title.trim().is_empty())
+                                            .map(|tag| tag_badge(&tag.title, &palette)))
+                                        Text(content: text(&task.title).replace('\n', " "), color: color, weight: weight, wrap: TextWrap::NoWrap)
                                     }
                                 }
                             }))
@@ -708,7 +869,7 @@ pub fn App(mut hooks: Hooks, props: &AppProps) -> impl Into<AnyElement<'static>>
                 }) } else { None })
             }
             View(height: 1, flex_shrink: 0.0, padding_left: 1) { Text(content: text(&state.message).replace('\n', " "), color: if state.message.starts_with("Error:") { palette.red } else if state.busy { palette.accent } else { palette.green }, wrap: TextWrap::NoWrap) }
-            View(height: 1, flex_shrink: 0.0, background_color: palette.focus, padding_left: 1) { Text(content: if state.quick_create { "Enter  create     Esc  cancel     Then e for details" } else if let Some(editor) = editing { editor.footer() } else { "Space create · e edit · x select · o details · u back · t today · w date · ? help · q quit" }, color: palette.muted, wrap: TextWrap::NoWrap) }
+            View(height: 1, flex_shrink: 0.0, background_color: palette.focus, padding_left: 1) { Text(content: if state.quick_create { "Enter  create     Esc  cancel     Then e for details" } else if let Some(editor) = editing { editor.footer() } else { "Space create · a tags · f filter · e edit · x select · o details · ? help · q quit" }, color: palette.muted, wrap: TextWrap::NoWrap) }
         }
     }
 }

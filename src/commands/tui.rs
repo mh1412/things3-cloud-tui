@@ -3,6 +3,7 @@ mod editor;
 mod model;
 mod mutations;
 mod screen;
+mod tags;
 mod theme;
 mod worker;
 

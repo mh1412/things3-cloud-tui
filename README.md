@@ -180,6 +180,8 @@ press `Enter` or `d` to see notes, dates, tags, and checklists.
 | `Space` / `c` | Quick create |
 | `x` | Toggle selection of the cursor task |
 | `* a` / `* n` | Select all visible tasks / clear selection |
+| `a` | Add or remove tags on selected tasks or projects |
+| `f` | Filter the current list by tag |
 | `y` / `v` / `-` | Complete / reopen / cancel (`!` also cancels) |
 | `t` / `s` / `#` | Schedule today / someday / trash |
 | `w` | Open calendar to schedule selected tasks (or the focused task) |
@@ -195,6 +197,20 @@ press `Enter` or `d` to see notes, dates, tags, and checklists.
 | `r` | Refresh |
 | `?` | Show help |
 | `q` / `Ctrl-C` | Quit |
+
+List rows show highlighted two-letter badges such as `WO` for Work.
+Badge colors are chosen from the tag name and may repeat.
+In either tag picker, type part of the name or the badge, then use `↑` / `↓`
+and `Enter`. In the `a` picker, `Enter` adds the tag unless every selected
+item already has it, in which case it removes it. Type a new name and press
+`Enter` on **Create … and apply** to create and add it to the selection.
+Existing matches appear above **Create … and apply**. Press `d` to remove the
+highlighted tag even from a mixed selection. Use `/` to search for a name
+starting with `d`; when typing a search, press `Tab` or an arrow key to return
+to the results before pressing `d`. With nothing selected, `a` edits the focused item.
+The `f` picker filters by directly assigned tags and combines with `/` search.
+Choose **All tags** or press `Esc` from the list to clear the tag filter
+after clearing any text search.
 
 Cloud operations run in a background worker.
 Changes appear locally immediately and are queued in memory,

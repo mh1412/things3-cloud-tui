@@ -49,6 +49,14 @@ pub struct TagsNewArgs {
     pub parent: Option<String>,
 }
 
+pub(crate) fn new_tag_props(name: &str) -> TagProps {
+    TagProps {
+        title: name.to_string(),
+        conflict_overrides: Some(json!({"_t": "oo", "sn": {}})),
+        ..Default::default()
+    }
+}
+
 #[derive(Debug, Args)]
 pub struct TagsEditArgs {
     /// Tag title or UUID/prefix
@@ -178,12 +186,7 @@ impl Command for TagsArgs {
                 }
 
                 let store = cli.load_store()?;
-                let mut props = TagProps {
-                    title: name.to_string(),
-                    sort_index: 0,
-                    conflict_overrides: Some(json!({"_t": "oo", "sn": {}})),
-                    ..Default::default()
-                };
+                let mut props = new_tag_props(name);
 
                 if let Some(parent_raw) = &args.parent {
                     let (parent, err) = resolve_single_tag(&store, parent_raw);
